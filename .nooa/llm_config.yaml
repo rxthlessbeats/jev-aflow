@@ -1,0 +1,29 @@
+# Models by role. Swap a role's model here; keys live in .nooa/secrets.yaml (gitignored).
+# Prices are from opencode's model listing (https://opencode.ai/inference/go/v1/models).
+# The x-opencode-session header opencode requires is set in src/jev_aflow/models.py,
+# because NOOA does not forward headers from this file.
+# Temperature 1 is what AFlow's code runs its models at.
+models:
+  executor:
+    model_name: openai/qwen3.8-flash
+    api_base: https://opencode.ai/inference/go/openai/v1
+    api_key_env: OPENCODE_API_KEY
+    reasoning_effort: none
+    temperature: 1
+    price: {input: 0.15, cached_input: 0.016, output: 0.47}  # USD per million tokens
+
+  optimizer:
+    model_name: openai/qwen3.8-flash
+    api_base: https://opencode.ai/inference/go/openai/v1
+    api_key_env: OPENCODE_API_KEY
+    reasoning_effort: none
+    temperature: 1
+    price: {input: 0.15, cached_input: 0.016, output: 0.47}  # USD per million tokens
+
+  jev:
+    model_name: typesafe-ai/jev
+    client_type: decision
+    api_style: systemone
+    endpoint: https://ai-gateway.vercel.sh/typesafe/v1/systemone
+    api_key_env: JEV_API_KEY
+    price: {input: 0.042, cached_input: 0.042, output: 0}  # USD per million tokens

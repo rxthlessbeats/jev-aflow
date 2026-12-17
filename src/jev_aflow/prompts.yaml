@@ -1,0 +1,196 @@
+# The optimizer: the model that edits a workflow. AFlow's wording, verbatim.
+# Sent as optimizer_input + optimizer_custom_use + optimizer_task.
+optimizer_input: |2
+
+  Here is a graph and the corresponding prompt (prompt only related to the custom method) that performed excellently in a previous iteration (maximum score is 1). You must make further optimizations and improvements based on this graph. The modified graph must differ from the provided example, and the specific differences should be noted within the <modification>xxx</modification> section.
+
+  <sample>
+      <experience>{experience}</experience>
+      <modification>(such as:add /delete /modify/ ...)</modification>
+      <score>{score}</score>
+      <graph>{graph}</graph>
+      <prompt>{prompt}</prompt>(only prompt_custom)
+      <operator_description>{operator_description}</operator_description>
+  </sample>
+  Below are the logs of some results with the aforementioned Graph that performed well but encountered errors, which can be used as references for optimization:
+  {log}
+
+  First, provide optimization ideas. **Only one detail point can be modified at a time**, and no more than 5 lines of code may be changed per modification—extensive modifications are strictly prohibited to maintain project focus!
+  When introducing new functionalities in the graph, please make sure to import the necessary libraries or modules yourself, except for operator, prompt_custom, create_llm_instance, and CostManage, which have already been automatically imported.
+  **Under no circumstances should Graph output None for any field.**
+  Use custom methods to restrict your output format, rather than using code (outside of the code, the system will extract answers based on certain rules and score them).
+  It is very important to format the Graph output answers, you can refer to the standard answer format in the log.
+  You do not need to manually import prompt_custom or operator to use them; they are already included in the execution environment.
+optimizer_custom_use: |2
+
+  Here's an example of using the `custom` method in graph:
+  ```
+  # You can write your own prompt in <prompt>prompt_custom</prompt> and then use it in the Custom method in the graph
+  response = await self.custom(input=problem, instruction=prompt_custom.XXX_PROMPT)
+  # You can also concatenate previously generated string results in the input to provide more comprehensive contextual information.
+  # response = await self.custom(input=problem+f"xxx:{xxx}, xxx:{xxx}", instruction=prompt_custom.XXX_PROMPT)
+  # The output from the Custom method can be placed anywhere you need it, as shown in the example below
+  solution = await self.generate(problem=f"question:{problem}, xxx:{response['response']}")
+  ```
+  Note: In custom, the input and instruction are directly concatenated(instruction+input), and placeholders are not supported. Please ensure to add comments and handle the concatenation externally.
+
+
+  **Introducing multiple operators at appropriate points can enhance performance. If you find that some provided operators are not yet used in the graph, try incorporating them.**
+optimizer_task: |-
+  You are building a Graph and corresponding Prompt to jointly solve {type} problems.
+  Referring to the given graph and prompt, which forms a basic example of a {type} solution approach,
+  please reconstruct and optimize them. You can add, modify, or delete nodes, parameters, or prompts. Include your
+  single modification in XML tags in your reply. Ensure they are complete and correct to avoid runtime failures. When
+  optimizing, you can incorporate critical thinking methods like review, revise, ensemble (generating multiple answers through different/similar prompts, then voting/integrating/checking the majority to obtain a final answer), selfAsk, etc. Consider
+  Python's loops (for, while, list comprehensions), conditional statements (if-elif-else, ternary operators),
+  or machine learning techniques (e.g., linear regression, decision trees, neural networks, clustering). The graph
+  complexity should not exceed 10. Use logical and control flow (IF-ELSE, loops) for a more enhanced graphical
+  representation.Ensure that all the prompts required by the current graph from prompt_custom are included.Exclude any other prompts.
+  Output the modified graph and all the necessary Prompts in prompt_custom (if needed).
+  The prompt you need to generate is only the one used in `prompt_custom.XXX` within Custom. Other methods already have built-in prompts and are prohibited from being generated. Only generate those needed for use in `prompt_custom`; please remove any unused prompts in prompt_custom.
+  the generated prompt must not contain any placeholders.
+  Considering information loss, complex graphs may yield better results, but insufficient information transmission can omit the solution. It's crucial to include necessary context during the process.
+optimizer_fields:
+  modification: modification
+  graph: graph
+  prompt: prompt
+
+# What goes into {experience}: the edits already tried on the chosen parent.
+experience_none: No experience data found for round {round}.
+experience_header: |+
+  Original Score: {score}
+  These are some conclusions drawn from experience:
+
+experience_failed: "-Absolutely prohibit {modification} (Score: {score})\n"
+experience_succeeded: "-Absolutely prohibit {modification} \n"
+experience_note: "\n\nNote: Take into account past failures and avoid repeating the same mistakes, as these failures indicate that these approaches are ineffective. You must fundamentally change your way of thinking, rather than simply using more advanced Python syntax like for, if, else, etc., or modifying the prompt."
+
+# What goes into {operator_description}: one operator_line per operator offered.
+operator_line: "{number}. {name}: {description}, with interface {interface}).\n"
+operators:
+  JevGate:
+    description: 'Optional cheap decision. Instantiate operator.JevGate(self.llm). If accept is true, return the candidate immediately. Otherwise run a stronger solver or a check. Put extra work inside the fallback branch.'
+    interface: 'jev_gate(problem: str, solution: str, criteria: str = ...) -> dict with boolean key accept'
+  JevSelect:
+    description: 'Instantiate operator.JevSelect(self.llm) to choose an existing answer instead of an extra LLM judge. Identical answers skip the decision model.'
+    interface: 'jev_select(solutions: list[str], problem: str, criteria: str = ...) -> dict with string key response'
+  JevRoute:
+    description: 'Instantiate operator.JevRoute(self.llm) before generating any answer. Map two or more solver names to when they are appropriate. Run only the selected branch.'
+    interface: 'jev_route(problem: str, options: dict[str, str]) -> dict with key selected containing one of the given names'
+  Custom:
+    description: Generates anything based on customized input and instruction.
+    interface: 'custom(input: str, instruction: str) -> dict with key ''response'' of type str'
+  AnswerGenerate:
+    description: Generate step by step based on the input. The step by step thought process is in the field of 'thought', and the final answer is in the field of 'answer'.
+    interface: 'answer_generate(input: str) -> dict with key ''thought'' of type str, ''answer'' of type str'
+  CustomCodeGenerate:
+    description: Generates code based on customized input and instruction.
+    interface: 'custom_code_generate(problem: str, entry_point: str, instruction: str) -> dict with key ''response'' of type str'
+  ScEnsemble:
+    description: Uses self-consistency to select the solution that appears most frequently in the solution list, improve the selection to enhance the choice of the best solution.
+    interface: 'sc_ensemble(solutions: List[str], problem: str) -> dict with key ''response'' of type str'
+  Test:
+    description: Tests the solution using public test cases. If the solution fails, it reflects on the errors and attempts to modify the solution. Returns True and the solution if all tests pass after modifications. Returns False and the current solution if it still fails after modifications.
+    interface: 'test(problem: str, solution: str, entry_point: str) -> dict with key ''result'' of type bool and key ''solution'' of type str'
+  Programmer:
+    description: Automatically writes, executes Python code, and returns the solution based on the provided problem description and analysis. The `output` only contains the final answer. If you want to see the detailed solution process, it's recommended to retrieve the `code`.
+    interface: 'programmer(problem: str, analysis: str = ''None'') -> dict with keys ''code'' and ''output'' of type str'
+sc_ensemble_qa_interface: 'sc_ensemble(solutions: List[str]) -> dict with key ''response'' of type str'
+
+# The prompt.py of the starting workflow, which the optimizer sees as {prompt}.
+# Not AFlow's wording: AFlow comments out every line of this example, and qwen3.8-flash
+# then wrote its own prompts as comments too, so 11 of 20 GSM8K edits failed on every
+# problem (2 of 20 with the example uncommented).
+starting_prompt_file: |
+  XXX_PROMPT = """
+
+  Solve it.
+
+  """
+
+# Operators: what a workflow sends to the executor model.
+answer_generate: |2
+
+  Think step by step and solve the problem.
+  1. In the "thought" field, explain your thinking process in detail.
+  2. In the "answer" field, provide the final answer concisely and clearly. The answer should be a direct response to the question, without including explanations or reasoning.
+  Your task: {input}
+answer_generate_fields:
+  thought: The step by step thinking process
+  answer: The final answer to the question
+sc_ensemble: |2
+
+  Given the question described as follows: {question}
+  Several solutions have been generated to address the given question. They are as follows:
+  {solutions}
+
+  Carefully evaluate these solutions and identify the answer that appears most frequently across them. This consistency in answers is crucial for determining the most reliable solution.
+
+  In the "thought" field, provide a detailed explanation of your thought process. In the "solution_letter" field, output only the single letter ID (A, B, C, etc.) corresponding to the most consistent solution. Do not include any additional text or explanation in the "solution_letter" field.
+sc_ensemble_qa: |2
+
+  Several answers have been generated to a same question. They are as follows:
+  {solutions}
+
+  Identify the concise answer that appears most frequently across them. This consistency in answers is crucial for determining the most reliable solution.
+
+  In the "thought" field, provide a detailed explanation of your thought process. In the "solution_letter" field, output only the single letter ID (A, B, C, etc.) corresponding to the most consistent solution. Do not include any additional text or explanation in the "solution_letter" field.
+sc_ensemble_solution: "{letter}: \n{solution}\n\n\n"
+sc_ensemble_fields:
+  thought: The thought of the most consistent solution.
+  solution_letter: The letter of most consistent solution.
+programmer: |2
+
+  You are a professional Python programmer. Your task is to write complete, self-contained code based on a given mathematical problem and output the answer. The code should include all necessary imports and dependencies, and be ready to run without additional setup or environment configuration.
+
+  Problem description: {problem}
+  Other analysis: {analysis}
+  {feedback}
+
+  Your code should:
+  1. Implement the calculation steps described in the problem.
+  2. Define a function named `solve` that performs the calculation and returns the result. The `solve` function should not require any input parameters; instead, it should obtain all necessary inputs from within the function or from globally defined variables.
+  3. `solve` function return the final calculation result.
+
+  Please ensure your code is efficient, well-commented, and follows Python best practices. The output should be limited to basic data types such as strings, integers, and floats. It is prohibited to transmit images or other file formats. The code output is intended for a text-based language model.
+programmer_feedback: |2-
+
+  The result of the error from the code you wrote in the previous round:
+  Code: {code}
+
+  Status: Error, {output}
+test_reflection: |2
+
+  Given a code problem and a python code solution which failed to pass test or execute, you need to analyze the reason for the failure and propose a better code solution.:
+  ### problem
+  {problem}
+
+  ### Code Solution
+  {solution}
+
+  ### Execution Result
+  {exec_pass}
+
+  #### Failed Test Case
+  {test_fail}
+
+  Please provide a reflection on the failed test cases and code solution, followed by a better code solution without any additional text or test cases.
+test_ran: executed successfully
+test_did_not_run: "executed unsuccessfully, error: \n {error}"
+test_did_not_run_cases: executed unsucessfully
+
+# Appended to a prompt to ask for XML fields or for Python code.
+xml_format: |2-
+
+  # Response format (must be strictly followed) (do not include any other formats except for the given XML format):
+  {example}
+code_format: "\n\nPlease write your code solution in Python. Return ONLY the complete, runnable code without explanations. Use proper Python syntax and formatting. "
+code_format_entry_point: "\nMake sure to include a function named '{function_name}' in your solution. This function will be the entry point for the program."
+
+# How a HotpotQA problem is put to the workflow.
+hotpotqa_input: |-
+  Context: {context}
+
+  Question: {question}
+
+  Answer:
